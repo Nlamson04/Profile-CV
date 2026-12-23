@@ -1,0 +1,15 @@
+local/
+reports/
+scripts/
+playwright-report/
+test-results/
+coverage/
+*.log
+*.tsbuildinfo
+*.blend*
+*.zip
+.env*
+*.pem
+*.key
+*.p12
+*.pfx

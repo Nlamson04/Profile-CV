@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="none">
+  <defs>
+    <linearGradient id="spectrum" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#ef365c"/><stop offset=".22" stop-color="#ffa982"/>
+      <stop offset=".46" stop-color="#cfb2ff"/><stop offset=".69" stop-color="#427fff"/>
+      <stop offset=".83" stop-color="#5af5ff"/><stop offset="1" stop-color="#bde4ff"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#fff"/>
+      <stop offset=".08" stop-color="#bcefff" stop-opacity=".82"/>
+      <stop offset=".3" stop-color="#419fff" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#4284f8" stop-opacity="0"/>
+    </radialGradient>
+    <g id="spark">
+      <circle r="42" fill="url(#halo)"/>
+      <path d="M-48 0Q0-1 -1-3L0-23 1-3Q1-1 48 0Q1 1 1 3L0 23 -1 3Q-1 1 -48 0" fill="#fff"/>
+    </g>
+  </defs>
+  <g stroke="url(#spectrum)">
+    <circle cx="500" cy="500" r="445" stroke-width=".8" opacity=".6"/>
+    <circle cx="500" cy="500" r="433" stroke-dasharray="1 10" stroke-width="5" opacity=".52"/>
+    <circle cx="500" cy="500" r="416" stroke-dasharray="420 887" stroke-width="2"/>
+    <circle cx="500" cy="500" r="387" stroke-dasharray="5 6" opacity=".5"/>
+    <ellipse cx="500" cy="500" rx="492" ry="252" transform="rotate(-37 500 500)" opacity=".8"/>
+    <ellipse cx="500" cy="500" rx="484" ry="218" transform="rotate(-37 500 500)" opacity=".36"/>
+    <ellipse cx="500" cy="500" rx="467" ry="291" transform="rotate(52 500 500)" opacity=".6"/>
+    <circle cx="500" cy="500" r="481" stroke-dasharray="2 124" stroke-width="4"/>
+  </g>
+  <use href="#spark" x="144" y="233"/><use href="#spark" x="928" y="382"/>
+  <use href="#spark" transform="translate(251 869) scale(.7)"/>
+  <g fill="#acebff"><circle cx="84" cy="500" r="4"/><circle cx="821" cy="212" r="3"/><circle cx="898" cy="695" r="4"/></g>
+</svg>

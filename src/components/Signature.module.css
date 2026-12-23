@@ -1,0 +1,40 @@
+.ink {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+}
+.ink img {
+  position: absolute;
+  height: auto;
+  max-width: none;
+}
+.lockup {
+  width: 100%;
+  display: block;
+}
+.artwork {
+  display: block;
+}
+.caption {
+  display: none;
+}
+@media (max-width: 730px) {
+  /* The symbol takes up the first 42% of the horizontal artwork. */
+  .artwork {
+    width: min(74%, 136px);
+    margin: 0 auto 4px;
+    overflow: hidden;
+  }
+  .artwork .ink {
+    width: 237%;
+  }
+  .caption {
+    display: block;
+    text-align: center;
+    font-size: clamp(12px, 3.45vw, 18px);
+    line-height: 1.2;
+    font-weight: 690;
+    letter-spacing: -0.045em;
+  }
+}
