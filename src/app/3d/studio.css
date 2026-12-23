@@ -156,6 +156,16 @@ html:has(.studio) {
 .studio-model {
   visibility: hidden;
 }
+/* Keep the portrait controls legible without a backdrop capture on touch. */
+@media (pointer: coarse) {
+  .studio .studio-portrait > span,
+  .studio .studio-enlarge,
+  .studio .room-concept > svg {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: #0b1837ec;
+  }
+}
 .studio[data-ready="true"] .studio-model {
   visibility: visible;
 }
@@ -184,6 +194,11 @@ html:has(.studio) {
   transform: translateY(calc(-48% * var(--float)));
   color: #151b2b;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio[data-skyline="true"] .studio-lead {
+    will-change: opacity, transform;
+  }
 }
 .studio-kicker,
 .studio-indexline,
@@ -236,7 +251,6 @@ html:has(.studio) {
 @media (prefers-reduced-motion: no-preference) {
   .studio:not([data-fallback]) #point-0 {
     margin-top: calc(var(--studio-head) - 100svh);
-    translate: 0 var(--join, 0px);
     opacity: var(--handoff, 0);
   }
   /* Rasterize the portrait and copy under the opaque entry lens, so the
@@ -541,7 +555,7 @@ html:has(.studio) {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: translateY(var(--shift, 0%)) scale(1.13);
+  transform: translateY(calc(var(--parallax, 0) * 12%)) scale(1.13);
 }
 .studio-chapter[data-section="0"] .studio-photo {
   max-width: min(36vw, 51svh);
@@ -969,7 +983,7 @@ html:has(.studio) {
     position: relative;
   }
   .studio-chapter {
-    --shift: 0% !important;
+    --parallax: 0 !important;
     --enter: 1 !important;
   }
   .studio-photo img {

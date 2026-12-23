@@ -1,120 +1,99 @@
 import { useEffect } from "react";
 import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 
 type Tick = (time: number, dt: number) => void;
-const draws = new Set<Tick>();
-export const motion = {
-  progress: 0,
-  scroll: 0,
-  x: 0.5,
-  y: 0.5,
-  velocity: 0,
-  reduced: false,
-  coarse: false,
-};
+export const motion = { scroll: 0, reduced: false, coarse: false };
+
 export function onTick(fn: Tick) {
-  draws.add(fn);
+  const tick = (time: number, delta: number) => fn(time, delta * 0.001);
+  gsap.ticker.add(tick);
   return () => {
-    draws.delete(fn);
+    gsap.ticker.remove(tick);
   };
 }
 
 export function useMotion() {
   useEffect(() => {
-    gsap.registerPlugin(ScrollTrigger);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)"),
       coarse = matchMedia("(pointer: coarse)");
-    let cleanup: () => void;
+    let cleanup: (() => void) | undefined;
     function init() {
       cleanup?.();
       motion.reduced = reduced.matches;
       motion.coarse = coarse.matches;
-      const desktop = !motion.coarse && !motion.reduced;
-      const lenis = desktop
-        ? new Lenis({
+      motion.scroll = 0;
+      if (motion.reduced) {
+        cleanup = undefined;
+        return;
+      }
+
+      // These rules enter once. Image loads and the mobile address bar
+      // should never trigger a document-wide remeasurement while scrolling.
+      const rules = document.querySelectorAll<HTMLElement>(".draw-rule");
+      const animations: Animation[] = [];
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const { target, isIntersecting } of entries) {
+            if (!isIntersecting) continue;
+            observer.unobserve(target);
+            animations.push(
+              target.animate(
+                [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+                {
+                  duration: 860,
+                  easing: "cubic-bezier(.165,.84,.44,1)",
+                },
+              ),
+            );
+          }
+        },
+        { rootMargin: "0px 0px -6% 0px" },
+      );
+      rules.forEach((line) => observer.observe(line));
+
+      const lenis = motion.coarse
+        ? null
+        : new Lenis({
             autoRaf: false,
             anchors: true,
             lerp: 0.115,
             smoothWheel: true,
             prevent: (node) => node.hasAttribute("data-lenis-prevent"),
-          })
-        : null;
-      lenis?.on("scroll", ScrollTrigger.update);
-      const ctx = gsap.context(() => {
-        if (!motion.reduced) {
-          gsap.utils.toArray<HTMLElement>(".draw-rule").forEach((line) =>
-            gsap.from(line, {
-              scaleX: 0,
-              transformOrigin: "left",
-              duration: 0.86,
-              ease: "power3.out",
-              scrollTrigger: { trigger: line, start: "top 94%", once: true },
-            }),
-          );
-        }
-      });
-      const cards = gsap.utils.toArray<HTMLElement>(".collage");
-      const skew = desktop
-        ? cards.map((c) =>
-            gsap.quickTo(c, "skewY", { duration: 0.36, ease: "power3.out" }),
-          )
-        : [];
-      function pointer(ev: PointerEvent) {
-        motion.x = ev.clientX / innerWidth;
-        motion.y = 1 - ev.clientY / innerHeight;
-      }
-      if (desktop)
-        window.addEventListener("pointermove", pointer, { passive: true });
+          });
+      const cards = lenis ? gsap.utils.toArray<HTMLElement>(".collage") : [];
+      const skew = cards.map((c) =>
+        gsap.quickTo(c, "skewY", { duration: 0.36, ease: "power3.out" }),
+      );
       let last = 0,
-        velocity = 0,
-        max = 1;
-      function refresh() {
-        max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-      }
-      ScrollTrigger.addEventListener("refresh", refresh);
-      refresh();
+        velocity = 0;
       function tick(time: number, delta: number) {
-        lenis?.raf(time * 1000);
-        motion.progress = scrollY / max;
-        motion.scroll = scrollY / Math.max(1, innerHeight);
+        if (!lenis || document.hidden) return;
+        lenis.raf(time * 1000);
+        motion.scroll =
+          lenis.animatedScroll / Math.max(1, lenis.dimensions.height);
+        if (!skew.length) return;
         const dt = Math.min(delta / 1000, 0.1);
-        velocity +=
-          ((lenis?.velocity || 0) - velocity) * (1 - Math.pow(0.83, dt * 60));
-        motion.velocity = velocity;
+        velocity += (lenis.velocity - velocity) * (1 - Math.pow(0.83, dt * 60));
         const angle = gsap.utils.clamp(-2.2, 2.2, velocity * 0.044);
         if (Math.abs(angle - last) > 0.012) {
           skew.forEach((set) => set(angle));
           last = angle;
         }
-        if (!document.hidden) draws.forEach((draw) => draw(time, dt));
       }
-      gsap.ticker.lagSmoothing(0);
-      gsap.ticker.add(tick);
-      let timer = 0,
-        stopped = false;
-      function loaded() {
-        if (stopped) return;
-        clearTimeout(timer);
-        timer = window.setTimeout(() => ScrollTrigger.refresh(), 90);
-      }
-      document.fonts.ready.then(loaded);
-      document.addEventListener("load", loaded, true);
       const lock = () => {
         if (document.querySelector("dialog[open]")) lenis?.stop();
         else lenis?.start();
       };
-      window.addEventListener("nls-modal", lock);
+      if (lenis) {
+        gsap.ticker.add(tick, false, true);
+        window.addEventListener("nls-modal", lock);
+      }
       cleanup = () => {
-        stopped = true;
-        clearTimeout(timer);
-        document.removeEventListener("load", loaded, true);
-        window.removeEventListener("pointermove", pointer);
+        observer.disconnect();
+        animations.forEach((animation) => animation.cancel());
         window.removeEventListener("nls-modal", lock);
         gsap.ticker.remove(tick);
-        ScrollTrigger.removeEventListener("refresh", refresh);
-        ctx.revert();
         skew.forEach((set) => set.tween.kill());
         if (cards.length) gsap.set(cards, { clearProps: "transform" });
         lenis?.destroy();
@@ -124,7 +103,7 @@ export function useMotion() {
     reduced.addEventListener("change", init);
     coarse.addEventListener("change", init);
     return () => {
-      cleanup();
+      cleanup?.();
       reduced.removeEventListener("change", init);
       coarse.removeEventListener("change", init);
     };

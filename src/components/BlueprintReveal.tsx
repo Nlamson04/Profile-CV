@@ -61,19 +61,34 @@ export function BlueprintReveal({
   useEffect(() => {
     // Keep GL setup and shader compilation off the intro's critical path.
     const intro = document.querySelector<HTMLElement>(".spider-intro");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let io: IntersectionObserver | undefined;
     let started = false;
+    let visible = false;
+    function syncPlayback() {
+      const play = visible && !document.hidden && !reduced.matches;
+      activate(play);
+      if (reduced.matches) {
+        // Keep the selected photo and release the GPU even when the system
+        // preference changes after the initial render.
+        mount(false);
+        mark(false);
+        setBrushing(false);
+      } else if (play) {
+        if (supportsGL()) mount(true);
+        else fail();
+      }
+    }
     function startGPU() {
       if (started || !host.current) return;
       started = true;
-      const canDraw =
-        !matchMedia("(prefers-reduced-motion: reduce)").matches && supportsGL();
-      if (!canDraw) fail();
-      io = new IntersectionObserver(([entry]) => {
-        activate(entry.isIntersecting);
-        if (entry.isIntersecting && canDraw) mount(true);
+      io = new IntersectionObserver((entries) => {
+        visible = entries[entries.length - 1].isIntersecting;
+        syncPlayback();
       });
       io.observe(host.current);
+      reduced.addEventListener("change", syncPlayback);
+      document.addEventListener("visibilitychange", syncPlayback);
     }
     const end = (event: AnimationEvent) => {
       if (event.target === intro) startGPU();
@@ -87,6 +102,8 @@ export function BlueprintReveal({
     return () => {
       window.clearTimeout(timer);
       intro?.removeEventListener("animationend", end);
+      reduced.removeEventListener("change", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
       io?.disconnect();
     };
   }, [fail]);
@@ -104,7 +121,11 @@ export function BlueprintReveal({
         style={{ visibility: loaded && !failed ? "hidden" : "visible" }}
       />
       {mounted && !failed && (
-        <div className="gpu" aria-hidden="true">
+        <div
+          className="gpu"
+          aria-hidden="true"
+          style={{ opacity: loaded ? 1 : 0 }}
+        >
           <GLBoundary fail={fail}>
             <GPU
               host={host}

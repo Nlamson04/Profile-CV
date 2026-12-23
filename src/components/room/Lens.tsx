@@ -117,14 +117,14 @@ const fragment = `
    float clear=curve(.413,.595), isolate=curve(.26,.41)*(1.-curve(.454,.631));
    vec2 skyScale=min(vec2(aspect/1.777,1.777/aspect),vec2(1.));
    vec2 skyUV=(uv-.5)*skyScale*(1.-lift*.115)+.5-vec2(.026,.097)*lift;
-   vec3 sky=displayColor(texture2D(skyMap,skyUV).rgb);
    float night=curve(.445,.626);
    vec2 halo=(uv-vec2(.51,.45))*vec2(min(aspect,1.8),1.);
    vec3 dusk=vec3(.026,.051,.108)+vec3(.047,.122,.236)*exp(-dot(halo,halo)*5.);
    dusk+=vec3(.195,.032,.06)*exp(-6.*dot(halo-vec2(.43,-.15),halo-vec2(.43,-.15)));
    if(progress>=.935){ gl_FragColor=vec4(dusk,1.); return; }
    vec3 paper=mix(vec3(.961,.957,.941),dusk,night);
-   vec3 back=mix(sky,paper,clear);
+   vec3 back=paper;
+   if(clear<1.) back=mix(displayColor(texture2D(skyMap,skyUV).rgb),paper,clear);
    vec4 surface=exterior(uv);
    vec3 world=mix(back,displayColor(surface.rgb),surface.a);
    float glass=curve(.085,.22)*(1.-curve(.447,.556));
@@ -140,11 +140,14 @@ const fragment = `
    if(clear<1.){
      float n=cloud(q*vec2(4.2,6.4)+vec2(.44*wind,-wind));
      float whisp=cloud(q*vec2(9.,18.)+vec2(-wind,-2.*wind));
-     float edgeY=.07+.21*abs(q.x)+rise*.92;
-     mist=1.-smoothstep(-.13,.2,uv.y-edgeY-.59*(n-.5)-.17*(whisp-.5));
-     vec3 vapor=mix(vec3(.48,.46,.57),vec3(1.,.876,.83),smoothstep(.12,.68,n+.2*whisp));
+     // Make the bank more distinct without a third noise sample.
+     float edgeY=.122+.22*abs(q.x)+rise*.89;
+     float depth=edgeY+.54*(n-.5)+.21*(whisp-.5)-uv.y;
+     mist=smoothstep(-.135,.105,depth);
+     float light=smoothstep(.26,.77,n+.28*whisp-.46*depth);
+     vec3 vapor=mix(vec3(.51,.51,.66),vec3(1.,.9,.84),light);
      back=mix(back,vapor,mist*(1.-clear));
-     world=mix(world,vapor,mist*(1.-clear)*(1.-mask*glass)*(.69+.31*rise));
+     world=mix(world,vapor,mist*(1.-clear)*(1.-mask*glass)*(.84+.16*rise));
    }
    // Veil the exterior only. The city and window texture behind each
    // letter continue to move, even once the whole facade has disappeared.
@@ -212,6 +215,10 @@ export function makeLens(sky: T.Texture) {
   quad.frustumCulled = false;
   const scale = (w: number, h: number) =>
     Math.min(1, Math.sqrt(810000 / (w * h)));
+  // Change only the moving tower viewport. The optical pass and lettering
+  // stay sharp, and a pause restores the full multisampled facade.
+  let lastFrame = 0,
+    pressure = 0;
   return {
     prime(gl: T.WebGLRenderer, scene: T.Scene, camera: T.Camera) {
       const { x, y } = gl.getDrawingBufferSize(uniforms.viewport.value);
@@ -239,11 +246,15 @@ export function makeLens(sky: T.Texture) {
       capture.setSize(Math.round(x * ratio), Math.round(y * ratio));
       uniforms.viewMap.value = capture.texture;
       uniforms.progress.value = progress;
-      // Keep full resolution on the lettering and clouds. The interior
-      // occupies less of the image as the storeys separate. Vary only
-      // the offscreen viewport, never reallocate a target during travel.
+      const now = performance.now();
+      if (moving && lastFrame) {
+        const interval = now - lastFrame;
+        if (interval > 22) pressure = Math.min(1, pressure + 0.16);
+        else if (interval < 18) pressure = Math.max(0, pressure - 0.012);
+      }
+      lastFrame = moving ? now : 0;
       const veil = moving ? T.MathUtils.smoothstep(progress, 0.355, 0.58) : 0;
-      const fill = 1 - 0.22 * veil;
+      const fill = moving ? (1 - 0.22 * veil) * (1 - 0.2 * pressure) : 1;
       const w = Math.max(1, Math.round(capture.width * fill)),
         h = Math.max(1, Math.round(capture.height * fill));
       capture.viewport.set(0, 0, w, h);

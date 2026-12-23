@@ -30,6 +30,8 @@ export function useRoomTour() {
     const page = root.current!;
     const hero = page.querySelector<HTMLElement>(".studio-hero")!;
     const stage = page.querySelector<HTMLElement>(".studio-stage")!;
+    const lead = stage.querySelector<HTMLElement>(".studio-lead")!;
+    const sign = stage.querySelector<HTMLElement>(".studio-sign")!;
     const reel = page.querySelector<HTMLElement>(".studio-reel")!;
     const city = page.querySelector<HTMLElement>(".studio-city")!;
     const chapters = Array.from(
@@ -42,14 +44,22 @@ export function useRoomTour() {
         onScreen && !document.hidden && !reduced.matches,
       );
     };
+    // Decode the long horizontal rows ahead of entry, not all on the frame
+    // where the film and its perspective transition first become visible.
+    const warmReel = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting || reduced.matches) return;
+        warmReel.disconnect();
+        reel.querySelectorAll("img[loading=lazy]").forEach((img) => {
+          img.setAttribute("decoding", "async");
+          img.setAttribute("loading", "eager");
+        });
+      },
+      { rootMargin: "900px 0px" },
+    );
+    warmReel.observe(reel);
     const reelObserver = new IntersectionObserver((entries) => {
       onScreen = entries[entries.length - 1].isIntersecting;
-      if (onScreen && !reduced.matches) {
-        // Native lazy loading may otherwise delay the far end of a long track.
-        reel
-          .querySelectorAll("img[loading=lazy]")
-          .forEach((img) => img.setAttribute("loading", "eager"));
-      }
       syncReel();
     });
     reelObserver.observe(reel);
@@ -60,62 +70,83 @@ export function useRoomTour() {
       target = 0,
       velocity = 0,
       pinned = false,
+      geometryDirty = true,
       dirty = true;
+    // All of these are direct children of the same positioned main.
+    // Cache untransformed layout, including when the first chapter is translated.
+    const rect = (el: HTMLElement) => ({
+      top: el.offsetTop,
+      height: el.offsetHeight,
+    });
+    function layout() {
+      return {
+        origin: hero.getBoundingClientRect().top + scrollY,
+        length: Math.max(0, hero.offsetHeight - stage.offsetHeight),
+        height: page.offsetHeight,
+        sections: chapters.map(rect),
+        city: rect(city),
+        reel: rect(reel),
+      };
+    }
+    let boxes: ReturnType<typeof layout>;
+    let current = -1;
+    function select(id: number) {
+      if (current === id) return;
+      current = id;
+      setActive(id);
+    }
     function measure() {
       dirty = false;
+      if (geometryDirty) {
+        boxes = layout();
+        geometryDirty = false;
+      }
       const vh = innerHeight;
-      const bounds = hero.getBoundingClientRect();
-      const length = Math.max(
-        0,
-        Math.round(bounds.height) - stage.offsetHeight,
-      );
+      const { length, sections } = boxes;
+      const y = scrollY - boxes.origin;
       pinned = length > 1;
-      const scrolled = String(bounds.top < -24);
+      const scrolled = String(y > 24);
       if (page.dataset.scrolled !== scrolled) page.dataset.scrolled = scrolled;
-      chapters[0].style.setProperty(
-        "--join",
-        length > 1 && -bounds.top > length * 0.56
-          ? Math.min(0, -length - bounds.top) + "px"
-          : "0px",
-      );
-      target = length > 1 ? clamp(-bounds.top / length) : 0;
+      target = pinned ? clamp(y / length) : 0;
+      const join = pinned && target > 0.56 ? Math.min(0, y - length) : 0;
+      chapters[0].style.translate = join ? "0 " + join + "px" : "";
       if (pinned && target < 0.977) {
-        // The lower chapters do not need measuring during the opening shot.
-        setActive(-1);
+        select(-1);
         return !last;
       }
-      const sections = chapters.map((el) => el.getBoundingClientRect());
-      const strip = reel.getBoundingClientRect();
-      const transition = city.getBoundingClientRect();
-      const total = page.offsetHeight - vh;
+      const stripTop = boxes.reel.top - y;
+      const stripBottom = stripTop + boxes.reel.height;
+      const cityTop = boxes.city.top - y;
+      const total = boxes.height - vh;
       if (!pinned) {
         chapters[0].style.pointerEvents = "";
         page.dataset.skyline = "false";
       }
       if (
         !reduced.matches &&
-        transition.top < vh + 100 &&
-        transition.bottom > -100
+        cityTop < vh + 100 &&
+        cityTop + boxes.city.height > -100
       ) {
-        const u = clamp((vh - transition.top) / (vh + transition.height));
+        const u = clamp((vh - cityTop) / (vh + boxes.city.height));
         // Finish the fold while all four panels and the caption are in view.
         const cut = ease(u, 0.39, 0.615);
         city.toggleAttribute("data-split", cut > 0);
         city.style.setProperty("--cut", String(cut));
         city.style.setProperty("--zoom", String(ease(u, 0.03, 0.615)));
       }
-      if (strip.bottom >= 0 && strip.top <= vh && !reduced.matches) {
-        const t = clamp((vh - strip.top) / (strip.height + vh));
+      if (stripBottom >= 0 && stripTop <= vh && !reduced.matches) {
+        const t = clamp((vh - stripTop) / (boxes.reel.height + vh));
         reel.style.setProperty("--open", String(ease(t, 0.02, 0.33)));
       }
       let id = -1;
-      sections.forEach(({ top, bottom, height }, i) => {
+      sections.forEach(({ top: offset, height }, i) => {
+        const top = offset - y + (i === 0 ? join : 0);
         if (
           (top < vh * 0.43 && (i > 0 || !length || target > 0.98)) ||
-          total + bounds.top < 2
+          total - y < 2
         )
           id = tour[i];
-        if (bottom < -100 || top > vh + 100) return;
+        if (top + height < -100 || top > vh + 100) return;
         const el = chapters[i];
         const enter = reduced.matches || !i ? 1 : ease(1 - top / vh, 0, 0.36);
         const travel = reduced.matches
@@ -126,14 +157,15 @@ export function useRoomTour() {
           "--turn",
           String(reduced.matches || !i ? 0 : 1 - ease(1 - top / vh, 0, 0.64)),
         );
-        el.style.setProperty("--shift", travel * 12 + "%");
-        el.style.setProperty("--parallax", travel.toFixed(4));
+        const parallax = travel.toFixed(4);
+        if (el.style.getPropertyValue("--parallax") !== parallax)
+          el.style.setProperty("--parallax", parallax);
       });
-      setActive(strip.top < vh * 0.43 && strip.bottom > vh * 0.43 ? 3 : id);
+      select(stripTop < vh * 0.43 && stripBottom > vh * 0.43 ? 3 : id);
       return (
         !length ||
         reduced.matches ||
-        bounds.top < -length - Math.min(140, vh * 0.17) ||
+        y > length + Math.min(140, vh * 0.17) ||
         !last
       );
     }
@@ -156,7 +188,7 @@ export function useRoomTour() {
         u = target;
         velocity = 0;
       } else raf = requestAnimationFrame(frame);
-      const style = stage.style;
+      const style = lead.style;
       if (
         journey.position === u &&
         journey.moving === !!raf &&
@@ -165,14 +197,14 @@ export function useRoomTour() {
         return;
       // Once the portrait covers the stage there is no change to the
       // underlying image. Do not submit extra GPU frames behind it.
-      const visible = u < 0.97 || journey.position < 0.97;
+      const visible = u < 0.935 || journey.position < 0.935;
       journey.moving = !!raf;
       journey.position = u;
       if (visible) journey.wake();
 
       style.setProperty("--intro", String(1 - ease(u, 0.012, 0.195)));
       style.setProperty("--float", String(ease(u, 0, 0.23)));
-      style.setProperty(
+      sign.style.setProperty(
         "--caption",
         String(ease(u, 0.39, 0.51) * (1 - ease(u, 0.64, 0.738))),
       );
@@ -191,17 +223,24 @@ export function useRoomTour() {
       if (!raf) raf = requestAnimationFrame(frame);
     }
 
-    const observer = new ResizeObserver(request);
-    [page, hero, stage, ...chapters].forEach((node) => observer.observe(node));
+    function resize() {
+      geometryDirty = true;
+      request();
+    }
+    const observer = new ResizeObserver(resize);
+    [page, hero, stage, city, reel, ...chapters].forEach((node) =>
+      observer.observe(node),
+    );
     window.addEventListener("scroll", request, { passive: true });
-    window.addEventListener("resize", request);
-    reduced.addEventListener("change", request);
+    window.addEventListener("resize", resize);
+    reduced.addEventListener("change", resize);
     request();
     return () => {
       window.removeEventListener("scroll", request);
-      window.removeEventListener("resize", request);
-      reduced.removeEventListener("change", request);
+      window.removeEventListener("resize", resize);
+      reduced.removeEventListener("change", resize);
       observer.disconnect();
+      warmReel.disconnect();
       reelObserver.disconnect();
       document.removeEventListener("visibilitychange", syncReel);
       reduced.removeEventListener("change", syncReel);

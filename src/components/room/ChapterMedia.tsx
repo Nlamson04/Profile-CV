@@ -145,8 +145,9 @@ export function ProjectFilm({
         raf = requestAnimationFrame(animate);
         return;
       }
-      if (!last || Math.abs(offset - view.scrollLeft) > 2)
-        offset = view.scrollLeft;
+      // Re-sync after a manual gesture or resize; avoid a layout read on
+      // every automatic frame while the surrounding page is also moving.
+      if (!last) offset = view.scrollLeft;
       else if (width) {
         offset = (offset + Math.min(56, t - last) * 0.06) % width;
         view.scrollLeft = offset;

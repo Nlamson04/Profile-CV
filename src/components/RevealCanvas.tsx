@@ -90,6 +90,13 @@ uniform sampler2D surface,suit,paint;
 uniform vec2 size,pen;
 uniform float wave,energy;
 ${phone ? phoneInk : ""}
+// Match .hero-art's farthest-corner ellipse in display space. Compositing
+// here keeps transparent WebP texels out of the browser's canvas blend.
+vec3 backdrop(vec2 p) {
+ float d=length((p-vec2(.26,.35))/vec2(.74,.65))*.70710678;
+ vec3 c=mix(vec3(229.,235.,239.),vec3(212.,223.,231.),clamp((d-.03)/.42,0.,1.));
+ return mix(c,vec3(183.,199.,209.),clamp((d-.45)/.57,0.,1.))/255.;
+}
 void main(){
  // Keep both photos at their native aspect ratio. See .underlay and .still-cover.
  vec2 screen=vec2(vUv.x,1.-vUv.y);
@@ -101,15 +108,15 @@ void main(){
  float sweep=wave*1.42-.21-screen.y+.08*sin(screen.x*3.14);
  float brush=smoothstep(.07,.60,paintLevel);
  float amount=max(brush,${phone ? "coverage(screen)" : "smoothstep(-.06,.06,sweep)"});
- if(amount<=0.) {gl_FragColor=photo;return;}
- // Matching framing on the two 896 × 1120 layers. Composite in premultiplied space.
- vec4 fabric=texture2D(suit,vec2(st.x,1.-st.y));
- if(st.y<0.) fabric=vec4(0.);
- float alpha=mix(photo.a,fabric.a,amount);
- vec3 color=mix(photo.rgb*photo.a,fabric.rgb*fabric.a,amount)/max(.0001,alpha);
- float rim=${phone ? "2.4" : "4."}*amount*(1.-amount);
- float highlight=energy*exp(-52.*dot(vUv-pen,vUv-pen));
- gl_FragColor=vec4(color+vec3(.12,.15,.18)*rim+vec3(.04)*highlight*amount,alpha);
+ // Both textures are premultiplied *before* filtering, including at the hairline.
+ if(amount>0. && st.y>=0.) {
+   vec4 fabric=texture2D(suit,vec2(st.x,1.-st.y));
+   photo=mix(photo,fabric,amount);
+   float rim=${phone ? "2.4" : "4."}*amount*(1.-amount);
+   float highlight=energy*exp(-52.*dot(vUv-pen,vUv-pen));
+   photo.rgb+=photo.a*(vec3(.12,.15,.18)*rim+vec3(.04)*highlight*amount);
+ }
+ gl_FragColor=vec4(min(photo.rgb,vec3(photo.a))+backdrop(screen)*(1.-photo.a),1.);
 }`;
 
 type Props = {
@@ -125,6 +132,7 @@ type Props = {
 };
 function Brush(props: Props) {
   const live = useRef(props);
+  const playback = useRef<(active: boolean) => void>(() => {});
   live.current = props;
   const gl = useThree((s) => s.gl);
   useFrame(() => {}, 1);
@@ -225,8 +233,8 @@ function Brush(props: Props) {
             t.dispose();
             return;
           }
-          t.minFilter = T.LinearFilter;
-          t.generateMipmaps = false;
+          t.premultiplyAlpha = true;
+          t.minFilter = T.LinearMipmapLinearFilter;
           render.uniforms[key].value = t;
           loaded++;
           dirty = true;
@@ -285,14 +293,9 @@ function Brush(props: Props) {
     el.addEventListener("pointerup", up);
     el.addEventListener("pointerleave", end);
     el.addEventListener("pointercancel", end);
-    const off = onTick((time, delta) => {
-      const { active, full, scanning } = live.current;
-      if (!active || loaded !== 2) {
-        elapsed = 0;
-        if (phone) render.uniforms.wash.value = full ? 1 : 0;
-        dirty = true;
-        return;
-      }
+    function draw(time: number, delta: number) {
+      const { full, scanning } = live.current;
+      if (loaded !== 2 || document.hidden) return;
 
       const dt = Math.min(0.095, delta);
       const reduced = motion.reduced;
@@ -367,9 +370,8 @@ function Brush(props: Props) {
           ? 0
           : Math.pow(0.968, dt * 60);
       u.draw.value = Number((working || hold) && !full && !reduced);
-      // The automatic wash needs only the composite pass. Keep the history
-      // buffers idle on phones once the last manual brush mark has faded.
-      if (!phone || inkPending || u.draw.value || u.decay.value > 0) {
+      // No history pass for automatic or scroll-driven reveals.
+      if (inkPending || u.draw.value || u.decay.value > 0) {
         u.historyMap.value = a.texture;
         quad.material = brush;
         gl.setRenderTarget(b);
@@ -388,10 +390,24 @@ function Brush(props: Props) {
         started = true;
         ready();
       }
-    });
+    }
+    let off: (() => void) | undefined;
+    playback.current = (active) => {
+      if (active) {
+        off ??= onTick(draw);
+      } else {
+        off?.();
+        off = undefined;
+        elapsed = 0;
+        if (phone) render.uniforms.wash.value = live.current.full ? 1 : 0;
+        dirty = true;
+      }
+    };
+    playback.current(live.current.active);
     return () => {
       disposed = true;
-      off();
+      off?.();
+      playback.current = () => {};
       observe.disconnect();
       canvas.removeEventListener("webglcontextlost", lose);
       el.removeEventListener("pointermove", point);
@@ -403,15 +419,17 @@ function Brush(props: Props) {
       [...textures, geom, brush, render, a, b].forEach((v) => v.dispose());
     };
   }, [gl, host, ready, fail, surface, suit, phone]);
+  useEffect(() => playback.current(props.active), [props.active]);
   return null;
 }
 export default function RevealCanvas(props: Props) {
   return (
     <Canvas
       className="pointer-events-none"
-      gl={{ alpha: true, antialias: false, premultipliedAlpha: false }}
-      dpr={[1, 1.25]}
-      frameloop={props.active ? "never" : "demand"}
+      gl={{ alpha: false, antialias: false, premultipliedAlpha: true }}
+      resize={{ scroll: false }}
+      dpr={[1, props.phone ? 1.6 : 1.25]}
+      frameloop="never"
     >
       <Brush {...props} />
     </Canvas>

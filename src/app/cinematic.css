@@ -108,6 +108,17 @@
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
+@media (pointer: coarse) {
+  /* Avoid recapturing the moving page behind a fixed bar on touch devices. */
+  .mast {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.draw-rule {
+  transform-origin: left;
+}
 .brand {
   text-transform: none;
   font-weight: 675;
